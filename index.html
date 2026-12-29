@@ -1,0 +1,1123 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Particle world</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Ccircle cx='8' cy='8' r='6' fill='%23ff6b3d'/%3E%3C/svg%3E">
+
+<!-- Three.js, pinned to version 0.187.0. The second line swaps in a file less than half the size. -->
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js",
+    "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.js": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.min.js"
+  }
+}
+</script>
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.min.js">
+<link rel="modulepreload" href="https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.core.min.js">
+
+<style>
+  :root {
+    --accent: #ff6b3d;              /* JavaScript changes this when you pick a colour */
+    --text: #eceef6;
+    --muted: #a3a9bd;
+    --panel: rgba(12, 14, 23, 0.9);
+    --line: rgba(255, 255, 255, 0.13);
+    --radius: 14px;
+  }
+
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+
+  html, body {
+    margin: 0;
+    height: 100%;
+    overflow: hidden;
+    background: #06070c;
+    color: var(--text);
+    font: 15px/1.45 "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, sans-serif;
+  }
+
+  #world {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    cursor: grab;
+    touch-action: none;
+  }
+  #world.dragging { cursor: grabbing; }
+
+  h1, h2, p, ul { margin: 0; padding: 0; }
+
+  button {
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 9px 14px;
+    cursor: pointer;
+  }
+  button:hover { background: rgba(255, 255, 255, 0.09); }
+  button:focus-visible,
+  input:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+  /* ---------- Controls guide, top left ---------- */
+  #guide {
+    position: fixed;
+    top: 24px;
+    left: 24px;
+    padding: 14px 20px 16px 16px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    pointer-events: none;           /* so you can still drag the particles through it */
+  }
+  #guide h1 { font-size: 18px; font-weight: 600; margin-bottom: 10px; }
+  #guide ul { list-style: none; display: grid; gap: 4px; }
+  #guide li {
+    display: grid;
+    grid-template-columns: 104px auto;
+    padding: 3px 0 3px 12px;
+    border-left: 2px solid var(--line);
+    color: var(--muted);
+    transition: color 0.2s, border-color 0.2s;
+  }
+  #guide li b { font-weight: 500; color: var(--text); }
+  #guide li.active { border-left-color: var(--accent); color: var(--text); }
+
+  /* ---------- Camera box, top right ---------- */
+  #camera {
+    position: fixed;
+    top: 24px;
+    right: 24px;
+    width: 264px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+  #camera[data-state="error"] { border-color: #ff8f8f; }
+  #view {
+    position: relative;
+    display: none;
+    aspect-ratio: 4 / 3;
+    background: #000;
+    transform: scaleX(-1);          /* mirrors the video AND the landmarks together */
+  }
+  #camera[data-state="on"] #view { display: block; }
+  #view video, #view canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+  }
+  #view video { opacity: 0.75; }
+  #cameraInfo { padding: 14px 16px 16px; }
+  #cameraInfo h2 { font-size: 15px; font-weight: 600; }
+  #cameraInfo p { color: var(--muted); font-size: 14px; margin-top: 4px; }
+  #cameraInfo progress {
+    width: 100%;
+    height: 6px;
+    margin-top: 12px;
+    accent-color: var(--accent);
+  }
+  #cameraInfo button { margin-top: 12px; width: 100%; }
+  #cameraInfo button.primary {
+    background: var(--text);
+    border-color: var(--text);
+    color: #10121b;
+    font-weight: 600;
+  }
+  #cameraInfo button.primary:hover { background: #fff; }
+
+  /* ---------- Shape buttons and colour, bottom ---------- */
+  #dock {
+    position: fixed;
+    left: 50%;
+    bottom: 24px;
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  #dock button { border-color: transparent; white-space: nowrap; }
+  #dock button[data-shape] { display: flex; align-items: center; gap: 8px; }
+  #dock svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+  #dock button[aria-pressed="true"] {
+    border-color: var(--accent);
+    background: rgba(255, 255, 255, 0.07);
+  }
+  #dock button[aria-pressed="true"] svg { color: var(--accent); }
+  #dock .divider { width: 1px; height: 26px; background: var(--line); margin: 0 4px; }
+  #dock label { display: flex; align-items: center; gap: 9px; padding: 0 8px; cursor: pointer; }
+  #dock input[type="color"] {
+    width: 30px;
+    height: 30px;
+    padding: 0;
+    border: 2px solid rgba(255, 255, 255, 0.75);
+    border-radius: 50%;
+    background: none;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  #dock input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+  #dock input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 50%; }
+  #dock input[type="color"]::-moz-color-swatch { border: 0; border-radius: 50%; }
+  #scatterButton { min-width: 84px; }
+
+  /* ---------- Full-page loading and error messages for the 3D part ---------- */
+  body.starting > :not(#loading, #fatal) { visibility: hidden; }
+  #loading, #fatal {
+    position: fixed;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    gap: 10px;
+    padding: 24px;
+    text-align: center;
+    background: #06070c;
+  }
+  #loading p, #fatal p { max-width: 46ch; color: var(--muted); }
+  #loading h1, #fatal h1 { font-size: 20px; font-weight: 600; }
+  #fatal button { justify-self: center; margin-top: 8px; }
+
+  @media (max-width: 820px) {
+    #guide { top: 16px; left: 16px; padding: 0; background: none; border: 0; }
+    #guide ul { display: none; }
+    #camera { top: 16px; right: 16px; width: 210px; }
+    #dock { bottom: 16px; width: calc(100% - 32px); flex-wrap: wrap; justify-content: center; }
+    #dock .divider { display: none; }
+    #dock button { padding: 9px 10px; }
+  }
+</style>
+</head>
+
+<body class="starting">
+<div id="loading" role="status">
+  <h1>Loading the particle world</h1>
+  <p id="loadingText">This takes a few seconds the first time.</p>
+</div>
+
+<canvas id="world" aria-label="3D particle shape. Drag to rotate, scroll to resize, double-click to scatter."></canvas>
+
+<section id="guide">
+  <h1>Particle world</h1>
+  <ul id="handGuide" hidden>
+    <li data-gesture="move"><b>Move hand</b> rotates</li>
+    <li data-gesture="pinch"><b>Pinch</b> resizes, wider is bigger</li>
+    <li data-gesture="palm"><b>Open palm</b> scatters</li>
+    <li data-gesture="fist"><b>Fist</b> gathers, keeps the size</li>
+  </ul>
+  <ul id="mouseGuide">
+    <li><b>Drag</b> rotates</li>
+    <li><b>Scroll</b> resizes</li>
+    <li><b>Double-click</b> scatters or gathers</li>
+  </ul>
+</section>
+
+<section id="camera" data-state="idle" aria-label="Hand control">
+  <div id="view">
+    <video id="video" playsinline muted></video>
+    <canvas id="overlay"></canvas>
+  </div>
+  <div id="cameraInfo">
+    <div id="cameraStatus" aria-live="polite">
+      <h2 id="cameraTitle">Control it with your hand</h2>
+      <p id="cameraText">Uses your webcam. The video stays on this computer.</p>
+    </div>
+    <progress id="cameraProgress" max="1" hidden aria-label="Loading"></progress>
+    <button id="cameraButton" class="primary" type="button">Turn on camera</button>
+  </div>
+</section>
+
+<nav id="dock" aria-label="Shape and colour">
+  <button type="button" data-shape="sphere" aria-pressed="true">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.5"/><ellipse cx="10" cy="10" rx="7.5" ry="2.8"/></svg>Sphere
+  </button>
+  <button type="button" data-shape="heart" aria-pressed="false">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 17S2.5 12.6 2.5 7.4A3.9 3.9 0 0 1 10 5.8a3.9 3.9 0 0 1 7.5 1.6C17.5 12.6 10 17 10 17Z"/></svg>Heart
+  </button>
+  <button type="button" data-shape="galaxy" aria-pressed="false">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 10c0-2 3.4-2 3.4.8 0 3.4-6.8 4.2-7.7-.8C4.9 5.5 9 2.6 13 3.3M10 10c0 2-3.4 2-3.4-.8 0-3.4 6.8-4.2 7.7.8.8 4.5-3.3 7.4-7.3 6.7"/></svg>Galaxy
+  </button>
+  <button type="button" data-shape="cube" aria-pressed="false">
+    <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2.5 16.5 6v8L10 17.5 3.5 14V6ZM3.5 6 10 9.6 16.5 6M10 9.6v7.9"/></svg>Cube
+  </button>
+  <span class="divider"></span>
+  <label><input id="colour" type="color" value="#ff6b3d">Colour</label>
+  <span class="divider"></span>
+  <button id="scatterButton" type="button">Scatter</button>
+</nav>
+
+<div id="fatal" role="alert" hidden>
+  <h1 id="fatalTitle"></h1>
+  <p id="fatalText"></p>
+  <button type="button" onclick="location.reload()">Reload the page</button>
+</div>
+
+<script type="module">
+/* =====================================================================
+   1. SETTINGS - change these numbers to make the world your own
+   ===================================================================== */
+const SETTINGS = {
+  particles: 5000,
+  autoSpin: 0.16,          // how fast it turns by itself (radians per second)
+  particleSize: 0.12,      // bigger = chunkier glow
+  minSize: 0.45,           // smallest shape you can pinch or scroll to
+  maxSize: 1.5,            // biggest shape
+  handTurn: 5.0,           // how far a hand movement turns the shape
+  mouseTurn: 0.006,        // how far a mouse drag turns the shape
+};
+
+// Exact pinned versions, so an update can never break your project.
+// (Three.js is pinned in the import map near the top of this file.)
+const VISION_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.35";
+const MODEL_URL  = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+
+/* =====================================================================
+   2. SMALL HELPERS
+   ===================================================================== */
+const $ = (id) => document.getElementById(id);
+const clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+
+// Moves a value smoothly towards a target. Looks the same at any frame rate.
+const ease = (value, target, speed, dt) => value + (target - value) * (1 - Math.exp(-speed * dt));
+
+// Random number with a bell-curve shape: mostly near 0.
+const bell = () => (Math.random() + Math.random() + Math.random() + Math.random() - 2) * 0.87;
+
+function showFatal(title, text) {
+  $("fatalTitle").textContent = title;
+  $("fatalText").textContent = text;
+  $("fatal").hidden = false;
+  $("loading").hidden = true;
+}
+
+
+/* =====================================================================
+   3. START THREE.JS
+   ===================================================================== */
+const slowStart = setTimeout(() => {
+  $("loadingText").textContent = "Still downloading. Your internet looks slow, so this can take a minute.";
+}, 8000);
+
+let THREE;
+try {
+  THREE = await import("three");
+} catch (error) {
+  showFatal("The 3D library didn't download",
+    "Check your internet connection and reload. A strict ad blocker or school or work network can also block cdn.jsdelivr.net.");
+  throw error;
+}
+
+THREE.ColorManagement.enabled = false;   // show exactly the colour that was picked
+
+const canvas = $("world");
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
+} catch (error) {
+  showFatal("Your browser couldn't start 3D graphics",
+    "Turn on \"Use graphics acceleration when available\" in your browser's System settings, restart the browser, then reload this page.");
+  throw error;
+}
+renderer.outputColorSpace = THREE.LinearSRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 100);
+let pixelRatio = Math.min(window.devicePixelRatio || 1, 1.75);
+
+
+/* =====================================================================
+   4. THE FOUR SHAPES
+   Each function returns one [x, y, z] position for particle number i.
+   ===================================================================== */
+const SHAPES = {
+  sphere: {
+    tilt: 0.25,
+    point(i, count) {
+      // Fibonacci spiral: spreads points evenly over a ball.
+      const y = 1 - 2 * (i + 0.5) / count;
+      const ring = Math.sqrt(1 - y * y);
+      const angle = i * 2.399963;
+      const radius = 1.65 + bell() * 0.05;
+      return [Math.cos(angle) * ring * radius, y * radius, Math.sin(angle) * ring * radius];
+    },
+  },
+
+  heart: {
+    tilt: 0.05,
+    point() {
+      // A famous formula that is negative inside a 3D heart and positive outside.
+      const outside = (x, y, z) => {
+        const a = x * x + 2.25 * z * z + y * y - 1;
+        return a * a * a - x * x * y * y * y - 0.1125 * z * z * y * y * y > 0;
+      };
+      for (;;) {
+        // Shoot a ray from the middle in a random direction until it leaves the heart.
+        const up = Math.random() * 2 - 1;
+        const angle = Math.random() * Math.PI * 2;
+        const ring = Math.sqrt(1 - up * up);
+        const x = Math.cos(angle) * ring, z = Math.sin(angle) * ring;
+        let r = 0.3;
+        while (r < 1.6 && !outside(x * r, up * r, z * r)) r += 0.01;
+        // Keep far-away points more often, so the surface is evenly covered.
+        if (Math.random() > (r * r) / 1.9) continue;
+        if (Math.random() < 0.18) r *= Math.cbrt(Math.random());
+        return [x * r * 1.5, (up * r - 0.12) * 1.5, z * r * 1.5];
+      }
+    },
+  },
+
+  galaxy: {
+    tilt: 0.75,
+    point(i) {
+      if (i % 6 === 0) return [bell() * 0.42, bell() * 0.26, bell() * 0.42];   // bright middle
+      const along = Math.pow(Math.random(), 0.75);          // 0 = centre, 1 = edge
+      const radius = 0.25 + along * 2.15;
+      const arm = (i % 3) * (Math.PI * 2 / 3);
+      const angle = arm + radius * 1.75 + bell() * 0.36;
+      return [Math.cos(angle) * radius, bell() * 0.13 * (1.3 - along), Math.sin(angle) * radius];
+    },
+  },
+
+  cube: {
+    tilt: 0.5,
+    point(i) {
+      const half = 1.12;
+      const side = () => (Math.random() < 0.5 ? -half : half);
+      const anywhere = () => (Math.random() * 2 - 1) * half;
+      // Some particles draw the edges, the rest fill the six faces.
+      const p = i % 5 < 2 ? [side(), side(), anywhere()] : [side(), anywhere(), anywhere()];
+      const turn = Math.floor(Math.random() * 3);
+      return [p[turn], p[(turn + 1) % 3], p[(turn + 2) % 3]];
+    },
+  },
+};
+
+const COUNT = SETTINGS.particles;
+for (const shape of Object.values(SHAPES)) {
+  shape.points = new Float32Array(COUNT * 3);
+  for (let i = 0; i < COUNT; i++) shape.points.set(shape.point(i, COUNT), i * 3);
+}
+
+
+/* =====================================================================
+   5. THE PARTICLES
+   ===================================================================== */
+const home = SHAPES.sphere.points.slice();   // where each particle sits in the current shape
+const away = new Float32Array(COUNT * 3);    // where each particle flies when scattered
+const spread = new Float32Array(COUNT);      // 0 = in the shape, 1 = fully scattered
+const speed = new Float32Array(COUNT);       // every particle has its own pace
+const seeds = new Float32Array(COUNT * 4);   // random numbers used by the shader
+
+for (let i = 0; i < COUNT; i++) {
+  const up = Math.random() * 2 - 1;
+  const angle = Math.random() * Math.PI * 2;
+  const radius = 1.2 + 3.6 * Math.cbrt(Math.random());
+  const ring = Math.sqrt(1 - up * up);
+  away.set([Math.cos(angle) * ring * radius, up * radius * 0.8, Math.sin(angle) * ring * radius], i * 3);
+  speed[i] = 2.2 + Math.random() * 3.2;
+  seeds.set([Math.random(), Math.random(), Math.random(), Math.random()], i * 4);
+  spread[i] = 1;                             // start scattered, then gather into a sphere
+}
+
+const geometry = new THREE.BufferGeometry();
+const positions = new THREE.BufferAttribute(new Float32Array(COUNT * 3), 3);
+positions.setUsage(THREE.DynamicDrawUsage);
+geometry.setAttribute("position", positions);
+geometry.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 4));
+
+const uniforms = {
+  uTime: { value: 0 },
+  uDrift: { value: 0.02 },
+  uPointScale: { value: 1 },
+  uColour: { value: new THREE.Color("#ff6b3d") },
+  uColour2: { value: new THREE.Color("#ff6b3d") },
+};
+
+const particles = new THREE.Points(geometry, new THREE.ShaderMaterial({
+  uniforms,
+  transparent: true,
+  depthTest: false,
+  depthWrite: false,
+  blending: THREE.AdditiveBlending,          // overlapping particles add up and glow
+  vertexShader: `
+    attribute vec4 aSeed;
+    uniform float uTime, uDrift, uPointScale;
+    varying float vLight, vMix;
+    void main() {
+      // Every particle floats around its spot a little.
+      vec3 p = position + uDrift * sin(uTime * (0.35 + aSeed.xyz * 0.5) + aSeed.yzx * 6.2831);
+      vec4 seen = modelViewMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * seen;
+      float size = 0.65 + 0.9 * aSeed.w * aSeed.w * aSeed.w;
+      gl_PointSize = clamp(uPointScale * size / -seen.z, 2.5, 90.0);
+      vLight = clamp(1.55 + seen.z * 0.12, 0.25, 1.0);   // further away = dimmer
+      vMix = aSeed.x;
+    }`,
+  fragmentShader: `
+    uniform vec3 uColour, uColour2;
+    varying float vLight, vMix;
+    void main() {
+      float d = length(gl_PointCoord - 0.5) * 2.0;
+      if (d > 1.0) discard;
+      float halo = pow(1.0 - d, 2.6);
+      float core = smoothstep(0.34, 0.0, d);
+      vec3 colour = mix(mix(uColour, uColour2, vMix), vec3(1.0), core * 0.22);
+      gl_FragColor = vec4(colour, (halo * 0.4 + core * 0.5) * vLight);
+    }`,
+}));
+particles.frustumCulled = false;
+
+// A very faint glow behind the particles, tinted with the chosen colour.
+const backdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
+  uniforms,
+  depthTest: false,
+  depthWrite: false,
+  vertexShader: `
+    varying vec2 vPlace;
+    void main() { vPlace = position.xy; gl_Position = vec4(position.xy, 0.0, 1.0); }`,
+  fragmentShader: `
+    uniform vec3 uColour;
+    varying vec2 vPlace;
+    void main() {
+      float glow = exp(-dot(vPlace, vPlace) * 1.6);
+      float grain = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
+      gl_FragColor = vec4(mix(vec3(0.022, 0.026, 0.045), uColour, glow * 0.075) + grain / 255.0, 1.0);
+    }`,
+}));
+backdrop.frustumCulled = false;
+backdrop.renderOrder = -1;
+
+const tiltGroup = new THREE.Group();         // tilts up and down
+tiltGroup.add(particles);                    // the particles spin left and right inside it
+tiltGroup.position.y = 0.2;                  // a little higher, to clear the buttons
+scene.add(backdrop, tiltGroup);
+
+
+/* =====================================================================
+   6. WORLD STATE - the hand, the mouse and the buttons all change this
+   ===================================================================== */
+const world = {
+  shape: "sphere",
+  scattered: false,
+  turnTarget: 0,  turn: 0,
+  tiltTarget: SHAPES.sphere.tilt,  tilt: SHAPES.sphere.tilt,
+  sizeTarget: 1,  size: 1,
+  colour: new THREE.Color("#ff6b3d"),
+  colour2: new THREE.Color("#ff6b3d"),
+  dragging: false,
+};
+
+function rotateBy(turn, tilt) {
+  world.turnTarget += turn;
+  world.tiltTarget = clamp(world.tiltTarget + tilt, -1.45, 1.45);
+}
+
+function setSize(size) {
+  world.sizeTarget = clamp(size, SETTINGS.minSize, SETTINGS.maxSize);
+}
+
+function setScattered(scattered) {
+  world.scattered = scattered;
+  $("scatterButton").textContent = scattered ? "Gather" : "Scatter";
+}
+
+function setShape(name) {
+  world.shape = name;
+  world.tiltTarget = SHAPES[name].tilt;
+  // A heart only looks like a heart from the front, so turn it to face you.
+  if (name === "heart") world.turnTarget = Math.round(world.turnTarget / Math.PI) * Math.PI - 0.25;
+  setScattered(false);
+  for (const button of document.querySelectorAll("[data-shape]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.shape === name));
+  }
+}
+
+function setColour(hex) {
+  const hsl = {};
+  world.colour.set(hex).getHSL(hsl);
+  // Black light can't glow, so very dark colours are lifted until you can see them.
+  world.colour.setHSL(hsl.h, hsl.s, Math.max(hsl.l, 0.32));
+  // Half the particles lean towards a neighbouring colour, which adds depth.
+  world.colour2.copy(world.colour).offsetHSL(-0.045, 0, 0);
+  document.documentElement.style.setProperty("--accent", "#" + world.colour.getHexString());
+}
+
+
+/* =====================================================================
+   7. BUTTONS, MOUSE AND KEYBOARD (these always work, camera or not)
+   ===================================================================== */
+for (const button of document.querySelectorAll("[data-shape]")) {
+  button.addEventListener("click", () => setShape(button.dataset.shape));
+}
+$("scatterButton").addEventListener("click", () => setScattered(!world.scattered));
+$("colour").addEventListener("input", (event) => setColour(event.target.value));
+
+let lastPointer = null;
+canvas.addEventListener("pointerdown", (event) => {
+  if (event.button !== 0 || lastPointer) return;
+  canvas.setPointerCapture(event.pointerId);
+  lastPointer = { id: event.pointerId, x: event.clientX, y: event.clientY };
+  world.dragging = true;
+  canvas.classList.add("dragging");
+});
+canvas.addEventListener("pointermove", (event) => {
+  if (!lastPointer || event.pointerId !== lastPointer.id) return;
+  rotateBy((event.clientX - lastPointer.x) * SETTINGS.mouseTurn, (event.clientY - lastPointer.y) * SETTINGS.mouseTurn);
+  lastPointer.x = event.clientX;
+  lastPointer.y = event.clientY;
+});
+for (const name of ["pointerup", "pointercancel", "lostpointercapture"]) {
+  canvas.addEventListener(name, () => {
+    lastPointer = null;
+    world.dragging = false;
+    canvas.classList.remove("dragging");
+  });
+}
+canvas.addEventListener("wheel", (event) => {
+  event.preventDefault();
+  const amount = event.deltaMode === 1 ? event.deltaY * 30 : event.deltaY;
+  setSize(world.sizeTarget * Math.exp(-clamp(amount, -200, 200) * 0.0012));
+}, { passive: false });
+canvas.addEventListener("dblclick", () => setScattered(!world.scattered));
+
+window.addEventListener("keydown", (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest("button, input")) return;
+  const names = Object.keys(SHAPES);
+  if (names[event.key - 1]) setShape(names[event.key - 1]);
+  if (event.key === " ") { event.preventDefault(); setScattered(!world.scattered); }
+});
+
+
+/* =====================================================================
+   8. SMOOTHING - the "One Euro" filter
+   Steady hand = strong smoothing (no jitter). Fast hand = light smoothing (no lag).
+   ===================================================================== */
+class Smoother {
+  constructor(steadiness, quickness) {
+    this.steadiness = steadiness;            // lower = calmer when the hand is still
+    this.quickness = quickness;              // higher = follows fast moves more closely
+    this.value = null;
+    this.velocity = 0;
+  }
+  reset() { this.value = null; this.velocity = 0; }
+  next(input, dt) {
+    if (this.value === null) return (this.value = input);
+    const mix = (cutoff) => 1 / (1 + 1 / (2 * Math.PI * cutoff * dt));
+    this.velocity += ((input - this.value) / dt - this.velocity) * mix(1);
+    this.value += (input - this.value) * mix(this.steadiness + this.quickness * Math.abs(this.velocity));
+    return this.value;
+  }
+}
+
+
+/* =====================================================================
+   9. READING THE HAND
+   MediaPipe gives 21 points per hand. The ones used here:
+   0 = wrist, 4 = thumb tip, 8 / 12 / 16 / 20 = finger tips, 5 / 9 / 13 / 17 = knuckles
+   ===================================================================== */
+const LOST_AFTER = 300;                                          // ms without a hand before letting go
+const HOLD_TIME = { fist: 160, palm: 200, pinch: 110, move: 160 };  // ms a pose must last to count
+
+const hand = {
+  visible: false,
+  lastSeen: 0,
+  gesture: "move",        // the pose we are acting on
+  candidate: "move",      // the pose we think we see right now
+  candidateSince: 0,
+  palm: null,             // last palm position, used to measure movement
+  sizes: [],              // recent sizes, so letting go doesn't spoil the size
+  points: Array.from({ length: 21 }, () => ({ x: 0, y: 0 })),
+};
+const pointSmoothers = hand.points.map(() => ({ x: new Smoother(1.6, 7), y: new Smoother(1.6, 7) }));
+const fingerSmoothers = [0, 1, 2, 3].map(() => new Smoother(2.5, 1.2));
+const gapSmoother = new Smoother(1.1, 1.2);
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+function readPose(fingers, gap) {
+  const now = hand.gesture;
+  const [index, ...others] = fingers;
+  const shortest = Math.min(...fingers);
+  // Each limit is easier to stay inside than to enter. That stops flickering between poses.
+  // In a pinch the index finger is only half curled, so a fist needs it fully curled.
+  if (index < (now === "fist" ? 1.1 : 1.0) && Math.max(...others) < (now === "fist" ? 1.35 : 1.2)) return "fist";
+  const gapForPalm = now === "palm" ? 0.35 : now === "pinch" ? 0.8 : 0.5;
+  if (shortest > (now === "palm" ? 1.32 : 1.48) && gap > gapForPalm) return "palm";
+  if (now === "pinch" || gap < 0.28) return "pinch";
+  return "move";
+}
+
+function changeGesture(next, time) {
+  if (hand.gesture === "pinch") {
+    // The fingers move while leaving a pinch, so go back to the size from just before that.
+    const before = hand.candidateSince - 150;
+    const steady = hand.sizes.filter((entry) => entry.time <= before).pop() || hand.sizes[0];
+    if (steady) setSize(steady.size);
+  }
+  hand.sizes.length = 0;
+  hand.gesture = next;
+  if (next === "palm") setScattered(true);
+  if (next === "fist") setScattered(false);
+  showGesture();
+}
+
+// Start measuring movement afresh, so the shape never jumps.
+function forgetPosition() {
+  for (const s of pointSmoothers) { s.x.reset(); s.y.reset(); }
+  hand.palm = null;
+}
+
+function handAppeared() {
+  forgetPosition();
+  for (const s of fingerSmoothers) s.reset();
+  gapSmoother.reset();
+  hand.visible = true;
+  hand.gesture = hand.candidate = "move";
+  showGesture();
+}
+
+function handLost(time) {
+  hand.candidateSince = hand.lastSeen;
+  changeGesture("move", time);
+  hand.visible = false;
+  hand.lastSeen = time;
+  showGesture();
+}
+
+function readHand(result, time) {
+  const flat = result.landmarks[0];          // positions in the picture, 0 to 1
+  const real = result.worldLandmarks[0];     // positions in 3D, in metres
+  if (!flat || !real) {
+    if (hand.visible && time - hand.lastSeen > LOST_AFTER) handLost(time);
+    return;
+  }
+
+  const gapInTime = time - hand.lastSeen;
+  if (!hand.visible) handAppeared();
+  else if (gapInTime > 150 || Math.hypot(flat[9].x - hand.points[9].x, flat[9].y - hand.points[9].y) > 0.3) {
+    forgetPosition();                        // it vanished for a moment, or leapt impossibly far
+  }
+  const dt = clamp(gapInTime / 1000, 0.008, 0.1);
+  hand.lastSeen = time;
+
+  // Smooth all 21 points.
+  flat.forEach((point, i) => {
+    hand.points[i].x = pointSmoothers[i].x.next(point.x, dt);
+    hand.points[i].y = pointSmoothers[i].y.next(point.y, dt);
+  });
+
+  // Moving the palm rotates the shape.
+  const palm = { x: 0, y: 0 };
+  for (const i of [0, 5, 9, 13, 17]) {
+    palm.x += hand.points[i].x / 5;
+    palm.y += hand.points[i].y / 5;
+  }
+  if (!hand.palm) hand.palm = palm;
+  const dx = hand.palm.x - palm.x;           // flipped, because the preview is a mirror
+  const dy = palm.y - hand.palm.y;
+  if (Math.hypot(dx, dy) > 0.0025) {         // smaller than this is just trembling
+    rotateBy(dx * SETTINGS.handTurn, dy * SETTINGS.handTurn * 0.7);
+    hand.palm = palm;
+  }
+
+  // How stretched is each finger? About 1.9 when straight, about 1 or less when curled.
+  const fingers = [[8, 5], [12, 9], [16, 13], [20, 17]].map(([tip, knuckle], i) =>
+    fingerSmoothers[i].next(distance(real[tip], real[0]) / distance(real[knuckle], real[0]), dt));
+  // Gap between thumb and index finger, compared with the size of the palm. This is measured
+  // in the flat picture, because the 3D guess often says touching fingers are far apart.
+  const aspect = video.videoWidth / video.videoHeight;
+  const across = (a, b) => Math.hypot((flat[a].x - flat[b].x) * aspect, flat[a].y - flat[b].y);
+  const palmSize = Math.max(across(0, 9), across(5, 17) * 1.4, 0.01);
+  const gap = gapSmoother.next(across(4, 8) / palmSize, dt);
+
+  const pose = readPose(fingers, gap);
+  if (pose !== hand.candidate) {
+    hand.candidate = pose;
+    hand.candidateSince = time;
+  }
+  if (pose !== hand.gesture && time - hand.candidateSince >= HOLD_TIME[pose]) changeGesture(pose, time);
+
+  // While pinching, the gap between the fingers sets the size.
+  if (hand.gesture === "pinch" && pose === "pinch") {
+    const amount = clamp((gap - 0.15) / 0.9, 0, 1);
+    const wanted = SETTINGS.minSize + amount * (SETTINGS.maxSize - SETTINGS.minSize);
+    const change = wanted - world.sizeTarget;
+    // Ignore tiny changes, so the shape holds perfectly still when your fingers do.
+    if (Math.abs(change) > 0.025) setSize(wanted - Math.sign(change) * 0.025);
+    hand.sizes.push({ time, size: world.sizeTarget });
+    if (hand.sizes.length > 40) hand.sizes.shift();
+  }
+}
+
+
+/* =====================================================================
+   10. CAMERA BOX - one place for every loading, success and error message
+   ===================================================================== */
+const video = $("video");
+const overlay = $("overlay");
+const pen = overlay.getContext("2d");
+const HAND_LINES = [
+  [0, 1], [1, 2], [2, 3], [3, 4], [0, 5], [5, 6], [6, 7], [7, 8], [5, 9], [9, 10], [10, 11], [11, 12],
+  [9, 13], [13, 14], [14, 15], [15, 16], [13, 17], [0, 17], [17, 18], [18, 19], [19, 20],
+];
+
+function showCamera(state, title, text, button, progress) {
+  $("camera").dataset.state = state;
+  $("cameraStatus").setAttribute("aria-live", state === "on" ? "off" : "polite");
+  $("cameraTitle").textContent = title;
+  $("cameraText").textContent = text;
+  $("cameraText").hidden = !text;
+  $("cameraButton").textContent = button;
+  $("cameraButton").classList.toggle("primary", state === "idle" || state === "error");
+  $("cameraProgress").hidden = state !== "loading";
+  if (progress === undefined) $("cameraProgress").removeAttribute("value");
+  else $("cameraProgress").value = progress;
+  $("handGuide").hidden = state !== "on";
+  $("mouseGuide").hidden = state === "on";
+}
+
+const GESTURE_NAMES = { move: "Hand found", pinch: "Pinch", palm: "Open palm", fist: "Fist" };
+
+function showGesture() {
+  if ($("camera").dataset.state !== "on") return;
+  const longWait = !hand.visible && performance.now() - hand.lastSeen > 4000;
+  const title = hand.visible ? GESTURE_NAMES[hand.gesture] : "Show one hand";
+  const text = hand.visible ? "" : longWait
+    ? "No hand seen yet. Face your palm to the camera, about an arm's length away, in good light."
+    : "Hold it up in front of the camera.";
+  if ($("cameraTitle").textContent !== title) $("cameraTitle").textContent = title;
+  if ($("cameraText").textContent !== text) $("cameraText").textContent = text;
+  $("cameraText").hidden = !text;
+  for (const row of $("handGuide").children) {
+    row.classList.toggle("active", hand.visible && row.dataset.gesture === hand.gesture);
+  }
+}
+
+function drawHand() {
+  const width = overlay.width, height = overlay.height;
+  pen.clearRect(0, 0, width, height);
+  if (!hand.visible) return;
+  const accent = "#" + world.colour.getHexString();
+  const at = (i) => [hand.points[i].x * width, hand.points[i].y * height];
+  pen.lineWidth = width / 130;
+  pen.lineCap = "round";
+  pen.strokeStyle = accent;
+  pen.beginPath();
+  for (const [from, to] of HAND_LINES) { pen.moveTo(...at(from)); pen.lineTo(...at(to)); }
+  pen.stroke();
+  pen.fillStyle = "#fff";
+  for (let i = 0; i < 21; i++) {
+    pen.beginPath();
+    pen.arc(...at(i), i === 4 || i === 8 ? width / 60 : width / 105, 0, Math.PI * 2);
+    pen.fill();
+  }
+  if (hand.gesture === "pinch") {            // show the gap that controls the size
+    pen.strokeStyle = "#fff";
+    pen.setLineDash([width / 60, width / 50]);
+    pen.beginPath(); pen.moveTo(...at(4)); pen.lineTo(...at(8)); pen.stroke();
+    pen.setLineDash([]);
+  }
+}
+
+
+/* =====================================================================
+   11. CAMERA AND HAND TRACKER - start, stop and recover from problems
+   ===================================================================== */
+let tracker = null;          // the MediaPipe Hand Landmarker
+let trackerParts = null;     // kept so it can be rebuilt without downloading again
+let stream = null;           // the webcam video
+let attempt = 0;             // goes up on every start or stop, so old attempts cancel themselves
+let lastVideoTime = -1;
+let lastDetection = 0;
+let detectionCost = 10;      // average ms per detection
+let detectionErrors = 0;
+
+function cameraProblem(error) {
+  switch (error.name) {
+    case "NotAllowedError":
+    case "SecurityError":
+      return ["Camera is blocked", "Click the camera or settings icon in the address bar, allow the camera, then try again. The mouse works meanwhile."];
+    case "NotFoundError":
+      return ["No camera found", "Plug in or switch on a webcam, then try again. The mouse works meanwhile."];
+    case "NotReadableError":
+    case "AbortError":
+      return ["Camera is busy", "Close other apps that use it, such as Zoom or Teams, then try again. The mouse works meanwhile."];
+    default:
+      return ["Camera didn't start", "Try again, or reload the page. The mouse works meanwhile."];
+  }
+}
+
+async function openCamera() {
+  if (!navigator.mediaDevices?.getUserMedia) {
+    const error = new Error("Camera needs a secure page");
+    error.message2 = ["Camera isn't available here", "Browsers only allow it on secure pages. Open this file with Live Server, at an address starting with http://127.0.0.1 or http://localhost."];
+    throw error;
+  }
+  const wish = { width: { ideal: 640 }, height: { ideal: 480 }, frameRate: { ideal: 30 }, facingMode: "user" };
+  try {
+    return await navigator.mediaDevices.getUserMedia({ video: wish, audio: false });
+  } catch (error) {
+    if (error.name !== "OverconstrainedError") throw error;
+    return navigator.mediaDevices.getUserMedia({ video: true, audio: false });
+  }
+}
+
+async function download(url, onProgress) {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error("Download failed: " + response.status);
+  const total = Number(response.headers.get("content-length")) || 7819105;
+  const reader = response.body.getReader();
+  const chunks = [];
+  let loaded = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    loaded += value.length;
+    onProgress(Math.min(1, loaded / total));
+  }
+  return new Uint8Array(await new Blob(chunks).arrayBuffer());
+}
+
+async function buildTracker(processor) {
+  const { vision, files, model } = trackerParts;
+  return vision.HandLandmarker.createFromOptions(files, {
+    baseOptions: { modelAssetBuffer: model.slice(), delegate: processor },
+    runningMode: "VIDEO",
+    numHands: 1,
+    minHandDetectionConfidence: 0.6,
+    minHandPresenceConfidence: 0.6,
+    minTrackingConfidence: 0.6,
+  });
+}
+
+async function loadTracker(onProgress) {
+  if (tracker) return;
+  if (!trackerParts) {
+    const [vision, model] = await Promise.all([
+      import(VISION_URL + "/vision_bundle.mjs"),
+      download(MODEL_URL, onProgress),
+    ]);
+    const files = await vision.FilesetResolver.forVisionTasks(VISION_URL + "/wasm");
+    trackerParts = { vision, files, model };
+  }
+  onProgress(undefined);
+  try {
+    tracker = await buildTracker("GPU");
+  } catch (error) {
+    console.warn("Graphics card tracking failed, using the processor instead.", error);
+    tracker = await buildTracker("CPU");
+  }
+}
+
+function stopCamera() {
+  attempt++;
+  stream?.getTracks().forEach((track) => track.stop());
+  stream = null;
+  video.srcObject = null;
+  if (hand.visible) handLost(performance.now());
+}
+
+async function startCamera() {
+  stopCamera();
+  const mine = attempt;
+  const cancelled = () => mine !== attempt;
+
+  // Step 1: ask for the camera.
+  try {
+    showCamera("loading", "Waiting for permission", "Choose Allow when your browser asks to use the camera.", "Cancel");
+    const opened = await openCamera();
+    if (cancelled()) { opened.getTracks().forEach((track) => track.stop()); return; }
+    stream = opened;
+    showCamera("loading", "Starting the camera", "", "Cancel");
+    stream.getVideoTracks()[0].addEventListener("ended", () => {
+      if (cancelled()) return;
+      stopCamera();
+      showCamera("error", "Camera disconnected", "Check that it's plugged in and allowed, then try again. The mouse works meanwhile.", "Try again");
+    });
+    video.srcObject = stream;
+    await video.play();
+    if (cancelled()) return;
+  } catch (error) {
+    if (cancelled()) return;
+    console.warn("Camera problem:", error);
+    stopCamera();
+    showCamera("error", ...(error.message2 || cameraProblem(error)), "Try again");
+    return;
+  }
+
+  // Step 2: load the hand tracker.
+  let slow;
+  try {
+    let text = "About 10 MB the first time, then it's faster.";
+    let progress = 0;
+    const update = () => { if (!cancelled()) showCamera("loading", "Loading hand tracking", text, "Cancel", progress); };
+    update();
+    slow = setTimeout(() => { text = "Still going. Slow Wi-Fi can take a minute. The mouse works meanwhile."; update(); }, 15000);
+    await loadTracker((value) => { progress = value; update(); });
+    clearTimeout(slow);
+    if (cancelled()) return;
+  } catch (error) {
+    clearTimeout(slow);
+    if (cancelled()) return;
+    console.warn("Hand tracking problem:", error);
+    stopCamera();
+    showCamera("error", "Hand tracking didn't load", "Check your internet connection and ad blocker, then try again. The mouse works meanwhile.", "Try again");
+    return;
+  }
+
+  // Step 3: go.
+  $("view").style.aspectRatio = `${video.videoWidth} / ${video.videoHeight}`;
+  overlay.width = 480;
+  overlay.height = Math.round(480 * video.videoHeight / video.videoWidth);
+  lastVideoTime = -1;
+  detectionErrors = 0;
+  hand.lastSeen = performance.now();
+  showCamera("on", "Show one hand", "Hold it up in front of the camera.", "Turn off camera");
+}
+
+$("cameraButton").addEventListener("click", () => {
+  const state = $("camera").dataset.state;
+  if (state === "idle" || state === "error") { startCamera(); return; }
+  stopCamera();
+  showCamera("idle", "Control it with your hand", "Uses your webcam. The video stays on this computer.", "Turn on camera");
+});
+
+async function recoverTracker(error) {
+  console.warn("Hand tracking stopped, restarting it on the processor.", error);
+  detectionErrors++;
+  const mine = attempt;
+  const broken = tracker;
+  tracker = null;                            // pauses detection while rebuilding
+  try { broken.close(); } catch { /* already gone */ }
+  try {
+    if (detectionErrors > 2) throw error;
+    tracker = await buildTracker("CPU");
+  } catch (finalError) {
+    console.warn(finalError);
+    if (mine !== attempt) return;
+    stopCamera();
+    showCamera("error", "Hand tracking stopped", "Try again, or reload the page. The mouse works meanwhile.", "Try again");
+  }
+}
+
+function trackHand(now) {
+  if ($("camera").dataset.state !== "on" || !tracker || video.readyState < 2) return;
+  // Slow computer? Look at the hand less often, so the animation stays smooth.
+  const wait = clamp(detectionCost * 2, 28, 110);
+  if (now - lastDetection < wait || video.currentTime === lastVideoTime) return;
+  lastVideoTime = video.currentTime;
+  lastDetection = now;
+  try {
+    const started = performance.now();
+    const result = tracker.detectForVideo(video, now);
+    detectionCost += (Math.min(performance.now() - started, 200) - detectionCost) * 0.1;
+    readHand(result, now);
+    if (!hand.visible) showGesture();
+    drawHand();
+  } catch (error) {
+    recoverTracker(error);
+  }
+}
+
+
+/* =====================================================================
+   12. ANIMATION - runs about 60 times a second
+   ===================================================================== */
+function resize() {
+  const width = window.innerWidth, height = window.innerHeight;
+  renderer.setPixelRatio(pixelRatio);
+  renderer.setSize(width, height, false);
+  camera.aspect = width / height;
+  camera.position.z = Math.max(6.5, 5.2 / camera.aspect);   // step back on narrow windows
+  camera.updateProjectionMatrix();
+}
+window.addEventListener("resize", resize);
+
+function moveParticles(dt) {
+  const target = SHAPES[world.shape].points;
+  const out = positions.array;
+  const goal = world.scattered ? 1 : 0;
+  const size = world.size;
+  for (let i = 0; i < COUNT; i++) {
+    const j = i * 3;
+    const step = 1 - Math.exp(-speed[i] * dt);
+    // Morph: each particle glides from its old spot to its spot in the new shape.
+    home[j]     += (target[j]     - home[j])     * step;
+    home[j + 1] += (target[j + 1] - home[j + 1]) * step;
+    home[j + 2] += (target[j + 2] - home[j + 2]) * step;
+    // Scatter: blend between the shape and the far-away spot, along a curved path.
+    const s = (spread[i] += (goal - spread[i]) * step);
+    const keep = (1 - s) * size;
+    const x = home[j] * keep + away[j] * s;
+    const z = home[j + 2] * keep + away[j + 2] * s;
+    const swirl = s * 1.4;
+    const cos = Math.cos(swirl), sin = Math.sin(swirl);
+    out[j]     = x * cos + z * sin;
+    out[j + 1] = home[j + 1] * keep + away[j + 1] * s;
+    out[j + 2] = z * cos - x * sin;
+  }
+  positions.needsUpdate = true;
+}
+
+let lastFrame = performance.now();
+let slowFrames = 0;
+const calm = window.matchMedia("(prefers-reduced-motion: reduce)");
+
+function animate(now) {
+  const elapsed = (now - lastFrame) / 1000;
+  const dt = clamp(elapsed, 0.001, 0.05);
+  lastFrame = now;
+
+  trackHand(now);
+
+  if (!world.dragging) world.turnTarget += SETTINGS.autoSpin * (calm.matches ? 0.3 : 1) * dt;
+  world.turn = ease(world.turn, world.turnTarget, 9, dt);
+  world.tilt = ease(world.tilt, world.tiltTarget, 7, dt);
+  world.size = ease(world.size, world.sizeTarget, 9, dt);
+  particles.rotation.y = world.turn;
+  tiltGroup.rotation.x = world.tilt;
+
+  uniforms.uTime.value += dt;
+  uniforms.uDrift.value = ease(uniforms.uDrift.value, world.scattered ? 0.16 : 0.02, 2, dt);
+  uniforms.uColour.value.lerp(world.colour, 1 - Math.exp(-6 * dt));
+  uniforms.uColour2.value.lerp(world.colour2, 1 - Math.exp(-6 * dt));
+  uniforms.uPointScale.value = SETTINGS.particleSize * Math.sqrt(world.size)
+    * canvas.height / (2 * Math.tan(camera.fov * Math.PI / 360));
+
+  moveParticles(dt);
+  renderer.render(scene, camera);
+
+  // If the computer struggles for a while, draw at a lower resolution.
+  if (elapsed < 0.25) slowFrames = elapsed > 0.026 ? slowFrames + 1 : Math.max(0, slowFrames - 2);
+  if (slowFrames > 90 && pixelRatio > 1) {
+    pixelRatio = Math.max(1, pixelRatio - 0.25);
+    slowFrames = 0;
+    resize();
+  }
+}
+
+setColour($("colour").value);
+uniforms.uColour.value.copy(world.colour);
+uniforms.uColour2.value.copy(world.colour2);
+resize();
+clearTimeout(slowStart);
+$("loading").hidden = true;
+document.body.classList.remove("starting");
+renderer.setAnimationLoop(animate);
+</script>
+</body>
+</html>
