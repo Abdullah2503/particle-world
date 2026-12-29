@@ -382,7 +382,7 @@ const SHAPES = {
   galaxy: {
     tilt: 0.75,
     point(i) {
-      if (i % 6 === 0) return [bell() * 0.42, bell() * 0.26, bell() * 0.42];   // bright middle
+      if (i % 7 === 0) return [bell() * 0.42, bell() * 0.26, bell() * 0.42];   // bright middle
       const along = Math.pow(Math.random(), 0.75);          // 0 = centre, 1 = edge
       const radius = 0.25 + along * 2.15;
       const arm = (i % 3) * (Math.PI * 2 / 3);
